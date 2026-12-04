@@ -1,6 +1,6 @@
 # Mobile mode (React Native on a simulator)
 
-Use this mode when the PR changes a React Native app. `WEB.md` and `headless.cjs shoot` are for web only. Step 3 and step 4 (`publish`) of `SKILL.md` still apply.
+Use this mode when the PR changes a React Native app. `WEB.md` and `headless.cjs shoot` are for web only. Step 3 (check) and step 4 (hand off) of `SKILL.md` still apply.
 
 ## Contents
 
@@ -9,13 +9,12 @@ Use this mode when the PR changes a React Native app. `WEB.md` and `headless.cjs
 - Shoot with `scripts/rn-shot.sh`: PNG, long shot, video
 - Who sets the state: data, dev hooks, hard state
 - Driving rules: device tools, reloads, testIDs, languages
-- Check and upload: sizes, the one check image, the PR body
+- Check and hand off: sizes, the one check image, the drop folder
 
 ## Setup
 
 - T3 Code with its device tools (`device_list`, `device_open`), and a booted iOS Simulator or Android Emulator with a dev build of the app.
 - `gh`, logged in. Node. `ffmpeg`. `uv` (long shots only).
-- Upload: a Chromium browser (Chrome, Brave, Edge, Arc, Helium or Chromium) logged in to GitHub. Run `npx -y playwright-core --version` once. The terminal needs Full Disk Access, so the script can copy the browser's cookies. Pick the browser with `PR_SHOTS_BROWSER` if more than one is installed.
 - `scripts/rn-gql.sh` (data state) is for the iOS Simulator only.
 
 ## Who drives
@@ -84,7 +83,9 @@ The fork can't wait for the user. So:
     - takeScreenshot:
         { path: /tmp/pr-shots/<pr>/<pr>-mood-before, cropOn: { id: mood-card } }
     ```
-- **One sim, one Metro, no worktree.** Switch code with `git checkout <branch>` (or `main`) in the repo Metro serves. Then force a full reload with `$AD metro reload` (`rn-shot.sh --reload` does it). Never `curl …/reload`: it prints the whole Expo manifest (~10k chars) into context. Fast Refresh can keep running the old bundle after a branch switch, and then the new `testID` is missing. A worktree would need its own `node_modules`, another Metro port and a re-pointed dev client. Not worth it.
+- **No rebuild for JS-only PRs.** Run `scripts/rn-native-changed.sh` in the PR checkout. `JS_ONLY` → never `yarn ios` / `expo run:*`: the dev client already on the sim is enough. Start Metro from the PR checkout (`npx expo start --port 8090`, not the user's 8081), then `$AD open <bundle> --relaunch --metro-port 8090`. Only `NATIVE: …` needs a build.
+- **Worktree OK if its `node_modules` is a real APFS clone** (the repo's `wt-setup` script does that). Then serve Metro straight from the worktree on 8090, as above. No checkout needed in the main repo.
+- **One sim, one Metro, no worktree (main repo only).** Switch code with `git checkout <branch>` (or `main`) in the repo Metro serves. Then force a full reload with `$AD metro reload` (`rn-shot.sh --reload` does it). Never `curl …/reload`: it prints the whole Expo manifest (~10k chars) into context. Fast Refresh can keep running the old bundle after a branch switch, and then the new `testID` is missing. A worktree would need its own `node_modules`, another Metro port and a re-pointed dev client. Not worth it.
   - Uncommitted user changes ride along through `git checkout`. Leave them alone. Stash only if `checkout` refuses, and `git stash pop` right after the shots.
 - **agent-device cheat-sheet** (don't run `help`): `press <sel> --settle` · `longpress <sel> 1500 --settle` · `back --in-app --settle` · `scroll down --until '<sel>'` · `scroll top` · `wait text "<t>" 20000` · `record start <f.mp4> --scope device` / `record stop` · `record contact-sheet <f.mp4> --out <png>`. Selectors: `id="…"`, `label="…"`. Coordinates only when the element has no `testID` and no label: then return `NEEDS TESTID <element>` instead of guessing pixels.
 - **Target by `testID`, not by guessing.** `--crop-on` takes only exact `id="..."` or `label="..."`. No prefix match. No snapshots, no rect math:
@@ -105,10 +106,9 @@ The fork can't wait for the user. So:
   - Use a URL scheme that is in the iOS Info.plist. Any other scheme fails with "Simulator device failed to open".
   - Restore the first language after the last shot.
 - **Data:** the shot shows whatever the logged-in account has today. Before you shoot, check that it hits the state the PR changes, for example a value with no icon. If not, pick another date or record in the app.
-## Check and upload
+## Check and hand off
 
 - **Sizes:** the crop is tight on the element, with no padding. If before and after differ in height, pad the smaller one with `ffmpeg -vf pad=W:H:0:0:white`.
 - **Check:** use one tile. `ffmpeg -i b.png -i a.png -filter_complex "[0]scale=500:-1[a];[1]scale=500:-1[b];[a][b]hstack" pair.png`. `Read` only `pair.png`.
-- **Upload:** name files `<pr>-<name>-before.png` and `<pr>-<name>-after.png`, then run `headless.cjs publish <pr> <dir>`. Mobile shots have no `jobs/<pr>.json` entry, so every shot comes back in `notSwapped` with its URL. Write the PR body by hand with `gh pr edit --body-file`. Layout: one `### <n>. <screen>` section per row, a line saying what to do, then a 2-column table: a text row (`| <before behaviour> | <after behaviour> |`) and an image row (`<img width="360">`, 280 for full screens). No wide 5-column table: it squeezes the images. Videos: a bare `https://github.com/user-attachments/assets/...` URL on its own line under `**Before:** …` and `**After:** …`. GitHub embeds that as a player; a `<video>` tag inside a table cell does not render inline. `publish` adds "The red boxes show the changed parts." Delete that line, since mobile shots have no boxes.
-- **PR body edits:** `gh pr view <pr> --json body -q .body > /tmp/pr-shots/<pr>/body.backup.md` first. Before `gh pr edit --body-file`, check the new file is non-empty and still has the headings of the old body. Never write `#<number>` in prose: GitHub links it to that issue or PR. Run `gh` from the repo dir (it fails in `/tmp`).
+- **Hand off:** follow `SKILL.md` step 4: final PNGs and `.mp4`s into `/tmp/pr-shots/<pr>/drop/`, `open` it, and give the user the drag-and-drop steps. Never upload and never edit the PR body. Suggest a layout the user can follow: one `### <n>. <screen>` section per row with a 2-column before/after table. A video dragged in on its own line embeds as a player; inside a table cell it does not.
 - **Traps:** a vertical swipe that starts on a `react-native-reanimated-carousel` doesn't scroll the page (start pans below it). Python image work: `uv run -q --with pillow --with numpy python …` (no system PIL). `rm` with variables: `rm "${DIR:?}/${NAME:?}.png"` or the safety check refuses it.

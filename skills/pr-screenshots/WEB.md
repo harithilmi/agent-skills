@@ -1,6 +1,6 @@
 # Web mode (a web app in the headless browser)
 
-Use this mode when the PR changes a web app. Do steps 0–2 here, then go back to `SKILL.md` for step 3 (check) and step 4 (upload).
+Use this mode when the PR changes a web app. Do steps 0–2 here, then go back to `SKILL.md` for step 3 (check) and step 4 (hand off).
 
 - Use the **headless browser** through `scripts/headless.cjs` (below). It never touches the user's window, so there is no focus step, no hidden-tab slowness, and you may set `viewport`. Do not use browser MCP tools for this skill.
 - **Main chat:** start the dev server with `run_in_background` and `timeout: 7200000` before you call this skill. The default 30 min limit kills it mid-run.
@@ -69,7 +69,7 @@ Fields:
 | `highlights[].labelAt`       | Where the label pill goes: `right` (default, after the whole text line), `above` or `below`. Use `below` inside dense blocks such as tooltips.                                  |
 | `setup`                      | JavaScript that runs before the page loads. Use it for mocks: `page.route` for client queries, or edit `__NEXT_DATA__` in the document response for SSR data.                   |
 | `before`                     | JavaScript that runs after the page loads. Use `dispatchEvent('mouseover')`, not hover or click. Those wait for "stable" and time out.                                          |
-| `alt`                        | The PR body's `<img alt>` this shot replaces (or gets). `publish` swaps by this. Set it on every item.                                                                          |
+| `alt`                        | A short name for the shot. It becomes part of the file name in the drop folder. Set it on every item.                                                                          |
 | `cookies`                    | Top level, optional. Copies a login cookie from a logged-in site to the local app: `[{ "from": "https://dev.example.com", "name": "token", "to": "localhost" }]`. Save it in the project notes once it works. |
 | `viewport`                   | Per item, e.g. `{ "width": 390, "height": 844 }` for mobile. Default 1440x900.                                                                                                  |
 
