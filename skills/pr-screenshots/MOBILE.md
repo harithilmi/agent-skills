@@ -9,7 +9,7 @@ Use this mode when the PR changes a React Native app. `WEB.md` and `headless.cjs
 - Shoot with `scripts/rn-shot.sh`: PNG, long shot, video
 - Who sets the state: data, dev hooks, hard state
 - Driving rules: device tools, reloads, testIDs, languages
-- Check and hand off: sizes, the one check image, the drop folder
+- Check and hand off: sizes, the one check image, the upload
 
 ## Setup
 
@@ -110,5 +110,5 @@ The fork can't wait for the user. So:
 
 - **Sizes:** the crop is tight on the element, with no padding. If before and after differ in height, pad the smaller one with `ffmpeg -vf pad=W:H:0:0:white`.
 - **Check:** use one tile. `ffmpeg -i b.png -i a.png -filter_complex "[0]scale=500:-1[a];[1]scale=500:-1[b];[a][b]hstack" pair.png`. `Read` only `pair.png`.
-- **Hand off:** follow `SKILL.md` step 4: final PNGs and `.mp4`s into `/tmp/pr-shots/<pr>/drop/`, `open` it, and give the user the drag-and-drop steps. Never upload and never edit the PR body. Suggest a layout the user can follow: one `### <n>. <screen>` section per row with a 2-column before/after table. A video dragged in on its own line embeds as a player; inside a table cell it does not.
+- **Hand off:** follow `SKILL.md` step 4: final PNGs and `.mp4`s into `/tmp/pr-shots/<pr>/drop/`, then `gh pr edit --attach` into the PR body. Layout: one `### <n>. <screen>` section per row with a 2-column before/after table. A video on its own line embeds as a player; inside a table cell it does not.
 - **Traps:** a vertical swipe that starts on a `react-native-reanimated-carousel` doesn't scroll the page (start pans below it). Python image work: `uv run -q --with pillow --with numpy python …` (no system PIL). `rm` with variables: `rm "${DIR:?}/${NAME:?}.png"` or the safety check refuses it.

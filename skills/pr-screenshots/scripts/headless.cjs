@@ -1,9 +1,7 @@
-// Run shoot.js or upload.js in a headless copy of your Chromium browser, so your window is never touched.
+// Run shoot.js in a headless copy of your Chromium browser, so your window is never touched.
 //   node headless.cjs shoot  <dir>            (dir has shots.json)
-//   node headless.cjs upload <dir> <pr-url>   (dir has manifest.json)
 //   node headless.cjs fresh                   (copy the login cookies again and restart)
 //   node headless.cjs retake  <dir> <out...>  (shoot saved items again, from jobs/<pr>.json)
-//   node headless.cjs publish <pr> <dir>      (upload <dir>/<pr>-*.png|mp4, swap them into the PR body by alt)
 // Run it from inside the repo (or set PR_SHOTS_REPO). Every ok item is saved to ../jobs/<pr>.json
 // (pr = leading digits of `out`), so a retake needs no rebuild.
 // The headless browser uses a copy of your profile's cookies and storage in ~/.pr-shots-browser
@@ -116,43 +114,16 @@ const saveJobs = (items, out) => {
   }
 };
 
-// Swap each uploaded image into the PR body: the <img> whose alt matches the item's `alt`.
-const swapBody = (pr, urls) => {
-  const job = readJob(pr);
-  let body = execSync(`gh pr view ${pr} --json body --jq .body`, { cwd: REPO, encoding: 'utf8' });
-  const missing = [];
-  for (const [file, url] of Object.entries(urls)) {
-    const alt = job[file]?.alt;
-    const esc = (t) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    const re = alt && new RegExp(`(<img[^>]*?alt="${esc(alt)}"[^>]*?src=")[^"]+|(<img[^>]*?src=")[^"]+("[^>]*?alt="${esc(alt)}")`);
-    if (!re || !re.test(body)) { missing.push(`${file} (alt: ${alt ?? 'none'}) -> ${url}`); continue; }
-    body = body.replace(re, (m, a, b, c) => (a ? a + url : b + url + c));
-  }
-  const note = 'The red boxes show the changed parts.';
-  if (!body.includes(note)) body = body.replace(/(## Screenshots[^\n]*\n)/, `$1\n${note}\n`);
-  const f = path.join(os.tmpdir(), `pr-body-${pr}.md`);
-  fs.writeFileSync(f, body);
-  execSync(`gh pr edit ${pr} --body-file ${JSON.stringify(f)}`, { cwd: REPO, stdio: 'ignore' });
-  return missing;
-};
-
 (async () => {
-  let [mode, dir, prUrl, ...rest] = process.argv.slice(2);
+  let [mode, dir, ...rest] = process.argv.slice(2);
   if (mode === 'retake') {
-    const outs = [prUrl, ...rest].filter(Boolean);
+    const outs = rest.filter(Boolean);
     const items = outs.map((o) => readJob(prOf(o))[o]).filter(Boolean);
     if (items.length !== outs.length) throw new Error('not in jobs/: ' + outs.filter((o) => !readJob(prOf(o))[o]).join(', '));
     fs.mkdirSync(dir, { recursive: true });
     const prev = (() => { try { return JSON.parse(fs.readFileSync(path.join(dir, 'shots.json'), 'utf8')); } catch { return {}; } })();
     fs.writeFileSync(path.join(dir, 'shots.json'), JSON.stringify({ ...prev, dir, items }, null, 1));
     mode = 'shoot';
-  }
-  let pr;
-  if (mode === 'publish') {
-    [pr, dir] = [dir, prUrl];
-    const files = fs.readdirSync(dir).filter((f) => f.startsWith(`${pr}-`) && /\.(png|mp4)$/.test(f));
-    fs.writeFileSync(path.join(dir, 'manifest.json'), JSON.stringify(files));
-    prUrl = execSync(`gh pr view ${pr} --json url --jq .url`, { cwd: REPO, encoding: 'utf8' }).trim();
   }
   if (mode === 'fresh') {
     execSync(`pkill -f "user-data-dir=${DATA}" || true`);
@@ -161,7 +132,7 @@ const swapBody = (pr, urls) => {
   }
   await start(false);
 
-  // shoot.js and upload.js read their files from this server.
+  // shoot.js reads its files from this server.
   const server = spawn('python3', ['-m', 'http.server', '8765', '--bind', '127.0.0.1'], { cwd: dir, stdio: 'ignore' });
   await new Promise((r) => setTimeout(r, 600));
   globalThis.__headlessShots = true;
@@ -183,22 +154,14 @@ const swapBody = (pr, urls) => {
     if (c) await ctx.addCookies([{ name, value: c.value, domain: to, path: '/' }]);
   }
   const page = await ctx.newPage();
-  const upload = mode === 'upload' || mode === 'publish';
   try {
     await page.setViewportSize({ width: 1440, height: 900 });
-    if (upload) await page.goto(prUrl, { waitUntil: 'domcontentloaded' });
-    const src = fs.readFileSync(path.join(__dirname, upload ? 'upload.js' : 'shoot.js'), 'utf8');
+    const src = fs.readFileSync(path.join(__dirname, 'shoot.js'), 'utf8');
     const out = await new Function('page', 'return (' + src + ')(page)')(page);
     if (mode === 'shoot') {
       const items = JSON.parse(fs.readFileSync(path.join(dir, 'shots.json'), 'utf8')).items;
       await matchPairs(dir, Object.keys(out).filter((k) => String(out[k]).startsWith('ok')));
       saveJobs(items, out);
-    }
-    if (mode === 'publish' && !out.error) {
-      const urls = Object.fromEntries(Object.entries(out).filter(([, u]) => String(u).startsWith('https://')));
-      const missing = swapBody(pr, urls);
-      out.swapped = Object.keys(urls).length - missing.length;
-      if (missing.length) out.notSwapped = missing;
     }
     console.log(JSON.stringify(out, null, 1));
     // One contact sheet of this run's good shots, so the check is a single image read.
