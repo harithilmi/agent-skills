@@ -19,7 +19,7 @@ This file holds what both platforms share. Read the one file for your PR now, ta
 - **Web app:** [WEB.md](WEB.md), steps 0–2.
 - **React Native app (simulator or emulator):** [MOBILE.md](MOBILE.md).
 
-**One at a time across threads.** Several agent threads running dev servers, Metro and sims at once took a 32 GB Mac to load average 500+. Before you start ANY dev server, Metro, sim, emulator or preview tab: `shot-lock acquire <repo>#<pr>` (it waits for its turn; let the wait run, don't work around it). When the shots are on the PR, or on any failure, stop everything you started, then `shot-lock release <repo>#<pr>`. Use 1 sim only, never the Android emulator unless the PR is Android-specific. Never stop a server you didn't start (the user's own `expo start` on 8081 stays).
+**Clean up.** When the shots are on the PR, or on any failure, stop every dev server, Metro, sim and preview tab you started. Use 1 sim only, never the Android emulator unless the PR is Android-specific. Never stop a server you didn't start (the user's own `expo start` on 8081 stays).
 
 ## Options
 
