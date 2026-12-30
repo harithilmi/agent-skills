@@ -1,114 +1,79 @@
-# Mobile mode (React Native on a simulator)
+# React Native shots
 
-Use this mode when the PR changes a React Native app. `WEB.md` and `headless.cjs shoot` are for web only. Step 3 (check) and step 4 (hand off) of `SKILL.md` still apply.
+One call of `scripts/rn-shot.sh` = one shot. It handles reloads, LogBox, waits, scrolling, taps, one retry per step and the crop.
 
-## Contents
+Needs a booted iOS Simulator or Android Emulator with a dev build of the app, `ffmpeg`, and `uv` (long shots only).
 
-- Setup: what a mobile-only user needs
-- Who drives: main chat or fork, and the brief format
-- Shoot with `scripts/rn-shot.sh`: PNG, long shot, video
-- Who sets the state: data, dev hooks, hard state
-- Driving rules: device tools, reloads, testIDs, languages
-- Check and hand off: sizes, the one check image, the upload
+## Main chat: write the brief
 
-## Setup
+The main chat never drives the simulator, not even for one quick retake: every tap re-sends its whole context. It calls `device_list` and `device_open` once, then invokes this skill with one line per row:
 
-- T3 Code with its device tools (`device_list`, `device_open`), and a booted iOS Simulator or Android Emulator with a dev build of the app.
-- `gh`, logged in. Node. `ffmpeg`. `uv` (long shots only).
-- `scripts/rn-gql.sh` (data state) is for the iOS Simulator only.
+`<pr> | AD <agent-device path> | bundle <id> | main patch <file> | gql <endpoint> <-H headers> | row <n> <name>: <screen>, testID <id>, taps <id,id>, wait-text <api text>, state <what must show>, data <setup + restore>, dev <url,url>`
 
-## Who drives
+- Add the user's words and known traps. Fill in every testID and tap, so the fork never reads app source.
+- **One row per invoke.** List all shots first (accounts × languages × before/after) and order them so each switch happens once. Ask the user for all manual account changes in one go.
+- **Main patch:** commit testIDs on the branch on their own, then `git show <commit> > /tmp/pr-shots/<pr>/testids.patch`. Check it fits `main` without touching the working tree: `T=$(mktemp); GIT_INDEX_FILE=$T git read-tree main && GIT_INDEX_FILE=$T git apply --cached --check <patch>; rm -f $T`. It fails → try a 3-way apply in a throwaway worktree, then a `main`-only patch by hand.
+- **`data`:** the exact GraphQL body, and the body that restores it.
+- **`dev`:** URLs of an uncommitted dev hook (below), in shot order, plus `uncommitted dev hook: <files>`.
+- Static PNGs by default, also for a flow: shoot its key states side by side. Say `video` only when motion is the point.
 
-- **Main chat never drives the sim.** Each tap re-sends the main chat's whole context. Invoke this skill instead: it forks with a small context. Retakes and "just one quick shot" too. `device_list` and `device_open` stay in the main chat, to get the `AD` path.
-- **Brief (skill args)**, one line per row:
-  `<pr> | AD <agent-device path> | bundle <id> | main patch <file> | gql <endpoint> <-H headers> | row <n> <name>: <screen>, testID <id>, taps <id,id>, wait-text <api text>, state <what must show>, data <setup + restore>, dev <url,url>`
-  Add the user's words ("retake row 2") and known traps.
-  - Main chat fills in every testID and the tap path, so the fork never reads app source.
-  - **Main patch:** commit testIDs on the branch in their own commit, then `git show <commit> > /tmp/pr-shots/<pr>/testids.patch`. The fork runs `git apply` on `main` and `git apply -R` after. Never `sed -i` a patch.
-  - **Check it applies to `main` before the brief:** `T=$(mktemp); GIT_INDEX_FILE=$T git read-tree main && GIT_INDEX_FILE=$T git apply --cached --check <patch>; rm -f $T`. It checks against `main` in a temp index: no checkout, no stash, so the working tree stays untouched. For `-3`, use a throwaway `git worktree add` instead. A PR that rewrites the same file makes the branch patch miss on `main`. If it fails, try a 3-way apply in a throwaway worktree. If that fails too, write a `main`-only patch by hand and pass both.
-  - Pass the `AD` path from the main chat's `device_open`, so the fork skips that call.
-  - **`data`:** if the row needs data state, the main chat writes the exact GraphQL body (query + variables) and the restore body. The fork never reads schema or source to build them.
-  - **`dev`:** app-only state from an uncommitted dev hook (see "Who sets the state"). The main chat writes and applies the hook first, then lists the URLs in shot order plus `uncommitted dev hook: <files>`.
-- **Budget:** about 10 calls for a shot row (15 for a 4-shot flow row or a video row). Past that, or after 2 failed takes, stop and return `NEEDS STATE: <what is missing>`. Never write your own take script.
-- **Shoot each row in a fresh fork.** One row per invoke keeps the context small.
-- **Plan the matrix first.** Before the first invoke, the main chat lists every shot: account states × languages × before/after. Order the rows so each switch happens once (all of state A in language 1, then state A in language 2, then state B…), and put each row's state in its brief. Account or language changes the user must make go in one ask, not one per row.
-- **Static by default.** Shoot PNGs, even for a navigation flow: shoot the key states in order (e.g. `[form, button] → [where it lands]`) and put them side by side in the row. Video only when the brief says `video`: a video row takes several times the calls of a static row.
-
-## Shoot with `scripts/rn-shot.sh` (one call per shot)
+## Fork: shoot
 
 ```bash
 AD=<path> <skill>/scripts/rn-shot.sh /tmp/pr-shots/<pr>/<pr>-<name>-after.png <testID> \
-  [--reload] [--wait-text "<api text>"] [--tap <testID>]... [--full]
+  [--reload] [--wait-text "<api text>"] [--tap <testID>]... [--hold <testID>] [--back] [--full]
 ```
 
-**Long shot (whole screen, top to bottom):** `rn-shot.sh <out.png> - --long`. It scrolls to the top, pans and shoots until two frames match, and stitches on quiet rows, so a seam never cuts a button. One call, about 1 min. Set `PAN_Y` if the pan start lands on a horizontal carousel (the page won't move). Use `width="280"` in the PR.
+It prints `OK <file> WxH` or `FAIL <step>: <reason>`. On `FAIL`, fix that one thing. Do not take over by hand.
 
-**Video (only when the brief says `video`):** add `--record` and an `.mp4` out. It reaches `<testID>`, starts recording, runs the steps, stops, then cuts every frozen stretch to 0.8s (`HOLD=1.2` for slower) and scales to 590px. A 60s take becomes about 11s and under 1MB, ready to upload. The raw clip stays at `<out>.raw.mp4`. Steps run in order: `--tap <id>`, `--hold <id>` (long-press), `--back`. Prints `OK <file> <secs>s`. A video call takes 1–3 min (recording export): run it in the foreground with Bash `timeout: 600000`. Never background it and poll. Check it with `$AD record contact-sheet <file>` and `Read` that one PNG.
+- `--reload`: after every branch switch or `git apply`. `--wait-text`: always, with text from the API.
+- **Whole screen:** `rn-shot.sh <out.png> - --long` (about 1 min). The page does not move → the pan started on a carousel, so set `PAN_Y`. Use `width="280"` in the PR.
+- **Video:** `--record` and an `.mp4` out. Run it in the foreground with `timeout: 600000`. Check it with `$AD record contact-sheet <file>`.
+- **Order:** every "after" on the branch first, then switch to `main` once, apply the main patch, and shoot every "before". `git apply -R` at the end.
+- **Budget:** about 10 calls per row, 15 for a flow or video. Past that, or after 2 failed takes, return `NEEDS STATE: <what is missing>`.
+- Never call `device_screenshot`: the image stays in context. Never write your own take script.
 
-It does the reload, LogBox dismiss, waits, scroll-to (from the top if needed), taps, one retry per step, crop, and the partly-visible nudge. It prints one line: `OK <file> WxH` or `FAIL <step>: <reason>`. Use `--reload` only after a branch switch or `git apply`. On `FAIL`, read the reason and fix that one thing. Don't take the steps over by hand.
+## State
 
-**Never call `device_screenshot`.** Each image stays in context for every later call. Check only `pair.png` (see Check below).
+| State | How |
+|---|---|
+| Reachable by scroll or tap | The fork does it. |
+| Data or account | `scripts/rn-gql.sh <bundle> <endpoint> <body.json> [-H …]` (iOS Simulator only), then `$AD open <bundle> --relaunch --metro-port <port>` (a Metro reload keeps the old API result). Run the restore body after the last shot. |
+| App-only (store, flag, language, unlinked screen) | A dev hook from the brief: `$AD open <bundle> <scheme>://dev/<verb>/<arg>`. None in the brief → `NEEDS STATE: dev hook <what it must set>`. |
+| Password, OTP, mid-gesture | `NEEDS STATE: <branch>, open <exact steps>`. The user sets it, then the main chat invokes again with `state ready`, and the fork only crops. |
 
-## Who sets the state
+**Dev hook** (main chat, never committed):
 
-The fork can't wait for the user. So:
+```ts
+// app/devtools/devLinks.ts. Call listenDevLinks() in the app's __DEV__ block.
+export const listenDevLinks = () =>
+  Linking.addEventListener('url', ({ url }) => {
+    const [verb, arg] = url.split('dev/')[1]?.split('/') ?? [];
+    if (verb === 'lang') i18n.changeLanguage(arg);
+    if (verb === 'premium') useUserStore.getState().setPremium(arg === '1');
+  });
+```
 
-- **Easy state** (scroll to a card on a tab): the fork reaches it alone.
-- **Data or account state** (a subscription status, a record on a date, a profile field): never ask the user. Run the brief's `data` body with `scripts/rn-gql.sh <bundle> <endpoint> <body.json|-> [-H …]`. It takes the token from the app's storage and prints capped JSON. Then `$AD open <bundle> --relaunch --metro-port <port>` + `$AD wait text "<api text>" 30000`. `metro reload` is not enough after a data change: the screen keeps the old API result. Run the restore body after the last shot.
-- **App-only state** (a store value, a feature flag, mock data, a screen not reachable yet, the language): the **main chat** adds a throwaway dev hook before invoking. It stays uncommitted, and the brief lists its URLs. The fork just opens them: `$AD open <bundle> <scheme>://dev/<verb>/<arg>`. Cheaper than tapping through settings, and it works where no path exists yet.
-  - **Pattern:** one `__DEV__`-only `Linking.addEventListener('url', …)` that matches `dev/<verb>/<arg>` and sets state directly (`useXStore.getState().setY(arg)`, `i18n.changeLanguage(arg)`). For a screen nothing links to yet, add a `__DEV__`-only path to the React Navigation linking config (`dev/nav/<Route>`).
-  - **Catch-all trap:** if the linking config has a `'*'` route, the dev URL also navigates there. Add `filter: (url) => !(__DEV__ && url.includes('dev/'))` to `linking`, unless the hook *is* a nav path.
-    ```ts
-    // app/devtools/devLinks.ts (uncommitted). Call listenDevLinks() in the app's __DEV__ block.
-    export const listenDevLinks = () =>
-      Linking.addEventListener('url', ({ url }) => {
-        const [verb, arg] = url.split('dev/')[1]?.split('/') ?? [];
-        if (verb === 'lang') i18n.changeLanguage(arg);
-        if (verb === 'premium') useUserStore.getState().setPremium(arg === '1');
-      });
-    ```
-  - **Never commit it.** Stage by path, never `git add -A`. A hunk in a shared file (`app.tsx`, the navigator) goes through `git add -p`. The brief says `uncommitted dev hook: <files>`, so the fork never stashes it away. Keep reusable hooks as a patch in `<skill>/patches/<repo>-<name>.patch` (gitignored: it holds app code, so it stays local), write its URLs in the project notes, and `git apply` it on whatever branch you shoot. Don't open a PR for it: it is sim tooling, not app code.
-  - **Not for API data:** data the backend owns goes through `rn-gql.sh` (above). A hook faking it shows a state the real app can't reach.
-  - **Fork side:** a state that needs a hook and the brief has none → `NEEDS STATE: dev hook <what it must set>`. Never tap through 5 settings screens instead.
-- **Hard state** (sheet open mid-gesture, a flow with no API, a login that needs a password or OTP): don't try. Return `NEEDS STATE: <branch>, open <exact steps>`. The main chat relays it. The user replies "done", and the main chat re-invokes with `state ready`. Then the fork only crops (about 2 calls).
+- Unlinked screen: add a `__DEV__`-only path to the linking config. If that config has a `'*'` route, add `filter: (url) => !(__DEV__ && url.includes('dev/'))` for the other hooks.
+- The scheme must be in Info.plist. Never fake backend data with a hook.
+- Stage by path, never `git add -A`. Keep a reusable hook in `<skill>/patches/<repo>-<name>.patch` (gitignored) and its URLs in the project notes.
+- Languages: switch with the hook, not the settings screen. An open dialog stays open. Restore the first language at the end.
 
-## Driving rules
+## Simulator rules
 
-- **Driver:** use the T3 Code device tools. Call `device_list`, then `device_open` with its `hostId` and `id`. Every tap, scroll and screenshot goes through the `agent-device` command it returns (`$AD` below). Never use `simctl` or `adb` for input.
-  - **Maestro** (`~/.maestro/bin/maestro`) is the fallback, only when the device tools are missing. It is not headless: it drives the same visible sim, and it is slower. Its errors are also buried in `~/.maestro/tests/<run>/commands-*.json`. Write a flow without `launchApp` and run `maestro test flow.yaml 2>&1 | tail -3`. Maestro adds `.png` to `path`.
-    ```yaml
-    appId: <bundle id>
-    ---
-    - scrollUntilVisible: { element: { id: mood-card } }
-    - takeScreenshot:
-        { path: /tmp/pr-shots/<pr>/<pr>-mood-before, cropOn: { id: mood-card } }
-    ```
-- **No rebuild for JS-only PRs.** Run `scripts/rn-native-changed.sh` in the PR checkout. `JS_ONLY` → never `yarn ios` / `expo run:*`: the dev client already on the sim is enough. Start Metro from the PR checkout (`npx expo start --port 8090`, not the user's 8081), then `$AD open <bundle> --relaunch --metro-port 8090`. Only `NATIVE: …` needs a build.
-- **Worktree OK if its `node_modules` is a real APFS clone** (the repo's `wt-setup` script does that). Then serve Metro straight from the worktree on 8090, as above. No checkout needed in the main repo.
-- **One sim, one Metro, no worktree (main repo only).** Switch code with `git checkout <branch>` (or `main`) in the repo Metro serves. Then force a full reload with `$AD metro reload` (`rn-shot.sh --reload` does it). Never `curl …/reload`: it prints the whole Expo manifest (~10k chars) into context. Fast Refresh can keep running the old bundle after a branch switch, and then the new `testID` is missing. A worktree would need its own `node_modules`, another Metro port and a re-pointed dev client. Not worth it.
-  - Uncommitted user changes ride along through `git checkout`. Leave them alone. Stash only if `checkout` refuses, and `git stash pop` right after the shots.
-- **agent-device cheat-sheet** (don't run `help`): `press <sel> --settle` · `longpress <sel> 1500 --settle` · `back --in-app --settle` · `scroll down --until '<sel>'` · `scroll top` · `wait text "<t>" 20000` · `record start <f.mp4> --scope device` / `record stop` · `record contact-sheet <f.mp4> --out <png>`. Selectors: `id="…"`, `label="…"`. Coordinates only when the element has no `testID` and no label: then return `NEEDS TESTID <element>` instead of guessing pixels.
-- **Target by `testID`, not by guessing.** `--crop-on` takes only exact `id="..."` or `label="..."`. No prefix match. No snapshots, no rect math:
-  ```bash
-  $AD scroll top; $AD scroll down --until 'id="mood-card"'
-  $AD screenshot <pr>-mood-before.png --pixel-density 3 --crop-on 'id="mood-card"'
-  ```
-- **No `testID` on that branch (often `main`):** `git apply` the main patch from the brief, shoot, then `git apply -R`.
-- **Reliable state, in this order:**
-  1. Shoot every "after" on the branch first. Then switch to `main` once and patch all the temporary `testID`s in one go. Keep that patch until the last "before" is done.
-  2. Reload (`--reload`) after every branch switch and every `git apply`/`-R`. Fast Refresh may miss either.
-  3. Waits after reload, taps and animations are in `rn-shot.sh`. Always pass `--wait-text` with text from the API: tapping during a refetch can close a sheet you just opened. Bottom-sheet content may be missing from the accessibility tree, so verify by `testID` only.
-- **Per-locale shots: use a dev language link, not the Language screen** (an app-only state hook, see "Who sets the state"). Check the project notes for one before navigating through settings. If the notes name a patch, `git apply` it, reload, and `git apply -R` it when done if the branch didn't have it.
-  ```bash
-  $AD open <bundle> <scheme>://dev/lang/<code>
-  ```
-  - It switches language in place: no navigation, and an open dialog stays open. So shoot one screen, switch, shoot again.
-  - Use a URL scheme that is in the iOS Info.plist. Any other scheme fails with "Simulator device failed to open".
-  - Restore the first language after the last shot.
-- **Data:** the shot shows whatever the logged-in account has today. Before you shoot, check that it hits the state the PR changes, for example a value with no icon. If not, pick another date or record in the app.
-## Check and hand off
+- One simulator and one Metro. Android only for Android-specific PRs.
+- **No rebuild for JS-only PRs:** `scripts/rn-native-changed.sh` prints `JS_ONLY` → start Metro from the PR checkout (`npx expo start --port 8090`, not the user's 8081), then `$AD open <bundle> --relaunch --metro-port 8090`. Only `NATIVE: …` needs a build.
+- **Checkout:** a worktree works if its `node_modules` is a real APFS clone. Otherwise `git checkout` in the main repo. Leave the user's uncommitted changes alone. If checkout refuses, stash, and `git stash pop` right after the shots.
+- **Reload** with `$AD metro reload`, never `curl …/reload` (it prints 10k characters).
+- **Input** only through `$AD`, never `simctl` or `adb`. Maestro (`maestro test flow.yaml`, no `launchApp`) only when the device tools are missing.
+- `$AD` commands: `press <sel> --settle` · `longpress <sel> 1500 --settle` · `back --in-app --settle` · `scroll down --until '<sel>'` · `scroll top` · `wait text "<t>" 20000`.
+- Target by exact `id="…"` or `label="…"`. Neither exists → return `NEEDS TESTID <element>`, do not guess pixels.
+- Bottom-sheet content can be missing from the accessibility tree: check it by `testID`.
 
-- **Sizes:** the crop is tight on the element, with no padding. If before and after differ in height, pad the smaller one with `ffmpeg -vf pad=W:H:0:0:white`.
-- **Check:** use one tile. `ffmpeg -i b.png -i a.png -filter_complex "[0]scale=500:-1[a];[1]scale=500:-1[b];[a][b]hstack" pair.png`. `Read` only `pair.png`.
-- **Hand off:** follow `SKILL.md` step 4: final PNGs and `.mp4`s into `/tmp/pr-shots/<pr>/drop/`, then `gh pr edit --attach` into the PR body. Layout: one `### <n>. <screen>` section per row with a 2-column before/after table. A video on its own line embeds as a player; inside a table cell it does not.
-- **Traps:** a vertical swipe that starts on a `react-native-reanimated-carousel` doesn't scroll the page (start pans below it). Python image work: `uv run -q --with pillow --with numpy python …` (no system PIL). `rm` with variables: `rm "${DIR:?}/${NAME:?}.png"` or the safety check refuses it.
+## Check
+
+- Different heights → pad the smaller one: `ffmpeg -vf pad=W:H:0:0:white`.
+- One tile, and `Read` only that: `ffmpeg -i b.png -i a.png -filter_complex "[0]scale=500:-1[a];[1]scale=500:-1[b];[a][b]hstack" pair.png`.
+- Red box on a finished PNG: `NODE_PATH=<repo>/node_modules node scripts/annotate-shot.js in.png out.png 'x,y,w,h,label'`.
+- PR layout: one `### <n>. <screen>` per row. Then upload as in `SKILL.md`.
+- Python images: `uv run -q --with pillow --with numpy python …`. `rm` with variables: `rm "${DIR:?}/${NAME:?}.png"`.
