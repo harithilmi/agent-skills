@@ -41,10 +41,10 @@ const server = http.createServer((req, res) => {
     return stdout.startsWith('{') ? JSON.parse(stdout.slice(0, stdout.lastIndexOf('}') + 1)) : stdout;
   };
   const texts = (d, out) => JSON.parse(fs.readFileSync(path.join(d, 'raw', `${out}.json`), 'utf8')).texts.map((t) => t.text).join('|');
-  const redPixels = async (file) => {
+  const redPixels = async (file, minX = 0) => {
     const { data, info } = await sharp(file).removeAlpha().raw().toBuffer({ resolveWithObject: true });
     let n = 0;
-    for (let i = 0; i < data.length; i += info.channels) if (data[i] === 229 && data[i + 1] === 57 && data[i + 2] === 53) n++;
+    for (let i = 0; i < data.length; i += info.channels) if ((i / info.channels) % info.width >= minX && data[i] === 229 && data[i + 1] === 57 && data[i + 2] === 53) n++;
     return n;
   };
 
@@ -75,6 +75,7 @@ const server = http.createServer((req, res) => {
     assert.match(texts(dir, 'reloads.png'), /Hello back/);
     assert.ok((await sharp(path.join(dir, 'tall.png')).metadata()).height >= 1500);
     assert.ok(await redPixels(path.join(dir, 'a.png')) > 200, 'box and label are drawn');
+    assert.equal(await redPixels(path.join(dir, 'a.png'), 500), 0, 'the label sits next to the text, not at the edge of its block');
     assert.equal(await redPixels(path.join(dir, 'a2.png')), 0);
 
     const loads = hits.page;

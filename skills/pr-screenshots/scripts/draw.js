@@ -30,6 +30,11 @@ const lineBoxes = (chars) => {
   return lines;
 };
 
+// Where the line of text around `box` ends inside its parent, so a label does not cover the rest of it.
+const lineEnd = (cap, parent, box) => Math.max(box[2], ...cap.texts.flatMap((t) => t.chars)
+  .filter((c) => c && c[1] < box[3] && c[3] > box[1] && c[0] >= box[0] && c[2] <= parent[2] && c[1] >= parent[1] && c[3] <= parent[3])
+  .map((c) => c[2]));
+
 const esc = (s) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 
 const place = (cap, highlights, k) => highlights.map((h) => {
@@ -41,8 +46,9 @@ const place = (cap, highlights, k) => highlights.map((h) => {
   const width = h.label.length * 7 * k + 18 * k;
   const height = 22 * k;
   let at = h.labelAt ?? 'right';
-  if (at === 'right' && hit.box[2] + 12 + width > cap.width) at = 'above';
-  const x = at === 'right' ? hit.box[2] + 12 : Math.max(0, Math.min(box[0], cap.width - width));
+  const end = lineEnd(cap, hit.box, box) + 12;
+  if (at === 'right' && end + width > cap.width) at = 'above';
+  const x = at === 'right' ? end : Math.max(0, Math.min(box[0], cap.width - width));
   const y = at === 'right' ? (box[1] + box[3] - height) / 2 : at === 'above' ? Math.max(0, box[1] - height - 8) : box[3] + 8;
   return { lines, label: h.label, pill: [x, y, x + width, y + height] };
 });
