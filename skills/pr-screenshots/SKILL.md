@@ -51,6 +51,7 @@ Scripts are in `scripts/` next to this file. Use absolute paths.
 ## Finish
 
 - Stop every server, Metro, simulator and tab **you** started, also after a failure. Leave the others.
+- Web: remove the "before" worktree **you** created (`git worktree remove`). It has changes you did not make → keep it and say so.
 - A trap cost you time and the fix worked → add one line to `pr-screenshots.local.md`. Keep it under 30 lines, no secrets, and listed in `.git/info/exclude`.
 - Reply in 15 lines or fewer: shots taken, PR URL, upload result, shots skipped and why. No logs.
 - Blocked → say what blocks you, and end with: "Fix that, then call pr-screenshots again. Do not take the shots by hand: only this skill takes them."
